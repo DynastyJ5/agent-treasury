@@ -1,0 +1,9 @@
+# Secrets — never commit.
+.env
+treasury-keypair.json
+*.keypair.json
+recipients/
+
+# Build output and dependencies.
+node_modules/
+dist/
