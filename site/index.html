@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dynasty Treasury — AI agent treasury on Solana (MultiHopper)</title>
+<meta name="description" content="Autonomous AI agent treasury on Solana devnet. Keeps a 1 SOL reserve and routes excess payouts through MultiHopper's 7-hop routing. Built for the Superteam Earn MultiHopper Build & Route Challenge.">
+<style>
+  :root {
+    --bg: #0b0e14;
+    --card: #141926;
+    --card-border: #232c42;
+    --text: #e8ecf4;
+    --muted: #9aa7bd;
+    --accent: #6ee7a0;
+    --accent-dim: #2f6b4a;
+    --link: #7cc4ff;
+    --warn-bg: #2a2113;
+    --warn-border: #6b5518;
+    --warn-text: #f5c86e;
+    --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    line-height: 1.6;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 32px 20px 64px; }
+  header { margin-bottom: 28px; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 8px; }
+  h1 .sub { display: block; font-size: 1.05rem; color: var(--muted); font-weight: 400; margin-top: 6px; }
+  .badge {
+    display: inline-block;
+    font-size: 0.8rem;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--accent-dim);
+    color: var(--accent);
+    margin-bottom: 12px;
+  }
+  .notice {
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+    color: var(--warn-text);
+    border-radius: 10px;
+    padding: 12px 16px;
+    font-size: 0.95rem;
+    margin: 0 0 24px;
+  }
+  section { margin-bottom: 32px; }
+  h2 { font-size: 1.3rem; margin: 0 0 12px; border-bottom: 1px solid var(--card-border); padding-bottom: 8px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    padding: 16px 18px;
+    margin-bottom: 12px;
+  }
+  .balance-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+  .balance-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+  .balance-row .label { font-weight: 600; min-width: 130px; }
+  .balance-row .amount { font-family: var(--mono); font-size: 1.25rem; color: var(--accent); }
+  .balance-row .share { color: var(--muted); font-size: 0.9rem; }
+  .addr { font-family: var(--mono); font-size: 0.82rem; color: var(--muted); word-break: break-all; }
+  .addr a { color: var(--muted); }
+  a { color: var(--link); }
+  .meta { color: var(--muted); font-size: 0.88rem; margin-top: 8px; }
+  .ok { color: var(--accent); font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--card-border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.03em; }
+  td .mono { font-family: var(--mono); font-size: 0.85rem; word-break: break-all; }
+  ol, ul { padding-left: 22px; }
+  li { margin-bottom: 6px; }
+  footer { color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--card-border); padding-top: 16px; }
+  @media (max-width: 600px) {
+    h1 { font-size: 1.5rem; }
+    .balance-row .amount { font-size: 1.1rem; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <span class="badge">Solana Devnet &middot; MultiHopper integrated</span>
+    <h1>Dynasty Treasury
+      <span class="sub">An AI agent treasury on Solana — it keeps a 1 SOL reserve and routes every excess payout through MultiHopper.</span>
+    </h1>
+    <p>Built by <strong>Dynasty Jaka</strong> for the Superteam Earn
+      <a href="https://superteam.fun/earn/listing/multihopper-build-and-route-challenge-up-to-dollar50000-revenue-share-1">MultiHopper Build &amp; Route Challenge</a>.
+      The agent watches its own balance, decides what to pay out, and executes the
+      transfer through MultiHopper's 7-hop routing — no human in the loop per run.</p>
+  </header>
+
+  <div class="notice">
+    <strong>Devnet testnet — no real funds.</strong> Everything on this page is Solana
+    devnet SOL with no monetary value. The production step (mainnet key, production
+    onboarding, the $100k qualifying-volume bar) is still ahead.
+  </div>
+
+  <section>
+    <h2>Live balances <span class="meta" id="refresh-note">(refreshes every 30s)</span></h2>
+    <div class="balance-grid">
+      <div class="card">
+        <div class="balance-row">
+          <span class="label">Treasury</span>
+          <span class="amount" id="bal-treasury">loading&hellip;</span>
+          <span class="share">1 SOL reserve — payouts only above this</span>
+        </div>
+        <div class="addr"><a id="addr-treasury" href="https://explorer.solana.com/address/HA2iosfunQqJWe4LxwK9MPydzGetCdfE5EonGg2wvex6?cluster=devnet">HA2iosfunQqJWe4LxwK9MPydzGetCdfE5EonGg2wvex6</a></div>
+      </div>
+      <div class="card">
+        <div class="balance-row">
+          <span class="label">test-ops</span>
+          <span class="amount" id="bal-ops">loading&hellip;</span>
+          <span class="share">60% of each payout</span>
+        </div>
+        <div class="addr"><a href="https://explorer.solana.com/address/CeBXQuSRBaNMQYhFSGAqWxWR5wQEJ2qg83Sb21Y2EbRf?cluster=devnet">CeBXQuSRBaNMQYhFSGAqWxWR5wQEJ2qg83Sb21Y2EbRf</a></div>
+      </div>
+      <div class="card">
+        <div class="balance-row">
+          <span class="label">test-savings</span>
+          <span class="amount" id="bal-savings">loading&hellip;</span>
+          <span class="share">40% of each payout</span>
+        </div>
+        <div class="addr"><a href="https://explorer.solana.com/address/EZk7ju1jatv7Y2qCjWUU3u17nAXbapucJV2CjZ2gDCJ9?cluster=devnet">EZk7ju1jatv7Y2qCjWUU3u17nAXbapucJV2CjZ2gDCJ9</a></div>
+      </div>
+    </div>
+    <p class="meta" id="last-updated">Fetching balances from the Solana devnet RPC&hellip;</p>
+  </section>
+
+  <section>
+    <h2>Verified devnet transfers</h2>
+    <p>First end-to-end test, <strong>10 Dec 2026</strong>. Both transfers were created,
+      signed and broadcast by the agent, routed hop-by-hop by MultiHopper, and confirmed
+      completed on devnet. Click a transaction to see it on Solana Explorer.</p>
+    <div class="card">
+      <table>
+        <thead>
+          <tr><th>Transfer</th><th>Amount</th><th>Received</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              <strong>#1940 &rarr; test-ops</strong><br>
+              <span class="meta">completed 10 Dec 2026, 16:21:11 UTC</span><br>
+              <span class="mono"><a href="https://explorer.solana.com/tx/WuV7UDf4mZf5Q2cjjedMMoNTv4uJP8urf94ZVreniGoWngH1RnFatvUL3r9jeEVzZZyvsH6biMbjyZTF1faEU78?cluster=devnet">keeper tx WuV7UDf4&hellip;EU78</a></span>
+            </td>
+            <td>1.193245 SOL</td>
+            <td>1.182956 SOL</td>
+            <td><span class="ok">&#10003; completed</span></td>
+          </tr>
+          <tr>
+            <td>
+              <strong>#1941 &rarr; test-savings</strong><br>
+              <span class="meta">completed 10 Dec 2026, 16:23:51 UTC</span><br>
+              <span class="mono"><a href="https://explorer.solana.com/tx/5AeQ7p1hy9gBqwEmzFr6Epsdpswmasn6y3Q1zrjuCf8KmBcNeD71oETUgjiXHz5NDWK51TCgXmj63cFeq4oeYyVm?cluster=devnet">keeper tx 5AeQ7p1h&hellip;oeYyVm</a></span>
+            </td>
+            <td>0.795497 SOL</td>
+            <td>0.788927 SOL</td>
+            <td><span class="ok">&#10003; completed</span></td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="meta">The small difference between amount and received is MultiHopper's fee
+        (0.5% percent fee + flat per-hop fee). After both payouts the treasury sat at
+        ~0.959 SOL — back near its 1 SOL reserve, exactly as the strategy intends.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>How it works</h2>
+    <ol>
+      <li><strong>Reserve rule.</strong> The treasury always keeps 1 SOL. Nothing is paid out while the balance is at or below the reserve.</li>
+      <li><strong>Scheduled payout.</strong> When the balance exceeds the reserve, the excess is split 60/40 between the two recipient wallets (test-ops / test-savings). Payouts only fire when the excess is at least 0.05 SOL.</li>
+      <li><strong>MultiHopper routing.</strong> Each payout is a MultiHopper transfer: fee estimate &rarr; create &rarr; prepare &rarr; sign + broadcast the keeper funding, route-init, orchestrator-init and session-init transactions &rarr; one confirm-broadcast &rarr; poll until completed. Funds travel through 7 hops with a 300&nbsp;s target arrival time.</li>
+      <li><strong>Rebalance.</strong> The whole excess is paid out, so the treasury returns to (approximately) its 1 SOL reserve after each run. Every decision is logged with its reason.</li>
+    </ol>
+    <p>Fee on the verified test: 0.5% percent fee (50 bps) + a flat per-hop fee.
+      Full source and run instructions are in the
+      <a href="https://github.com/DynastyJ5/agent-treasury">GitHub repo</a>.</p>
+  </section>
+
+  <section>
+    <h2>Links</h2>
+    <ul>
+      <li><a href="https://github.com/DynastyJ5/agent-treasury">Source code (GitHub)</a> — TypeScript, Node 22, <code>@solana/web3.js</code> only.</li>
+      <li><a href="https://dev-docs.multihopper.com/quickstart">MultiHopper developer quickstart</a></li>
+      <li><a href="https://api-docs.multihopper.com/">MultiHopper API docs</a></li>
+      <li><a href="https://superteam.fun/earn/listing/multihopper-build-and-route-challenge-up-to-dollar50000-revenue-share-1">Superteam Earn — MultiHopper Build &amp; Route Challenge</a></li>
+    </ul>
+  </section>
+
+  <footer>
+    Dynasty Treasury &middot; provider &ldquo;Dynasty Jaka&rdquo; on MultiHopper devnet &middot;
+    Solana devnet only — no real funds. Balances above are read live from the public
+    Solana devnet RPC; if the RPC is unreachable they show as unavailable until the next refresh.
+  </footer>
+
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var RPC_URL = "https://api.devnet.solana.com";
+  var LAMPORTS_PER_SOL = 1000000000;
+
+  var ACCOUNTS = [
+    { id: "bal-treasury", address: "HA2iosfunQqJWe4LxwK9MPydzGetCdfE5EonGg2wvex6" },
+    { id: "bal-ops", address: "CeBXQuSRBaNMQYhFSGAqWxWR5wQEJ2qg83Sb21Y2EbRf" },
+    { id: "bal-savings", address: "EZk7ju1jatv7Y2qCjWUU3u17nAXbapucJV2CjZ2gDCJ9" }
+  ];
+
+  function fetchBalance(address) {
+    return fetch(RPC_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "getBalance",
+        params: [address, { commitment: "confirmed" }]
+      })
+    })
+      .then(function (res) {
+        if (!res.ok) throw new Error("RPC HTTP " + res.status);
+        return res.json();
+      })
+      .then(function (json) {
+        if (json.error) throw new Error(json.error.message || "RPC error");
+        if (!json.result || typeof json.result.value !== "number") {
+          throw new Error("unexpected RPC response");
+        }
+        return json.result.value / LAMPORTS_PER_SOL;
+      });
+  }
+
+  function refresh() {
+    var done = 0;
+    var failed = 0;
+    ACCOUNTS.forEach(function (acct) {
+      var el = document.getElementById(acct.id);
+      fetchBalance(acct.address)
+        .then(function (sol) {
+          el.textContent = sol.toFixed(6) + " SOL";
+        })
+        .catch(function () {
+          el.textContent = "unavailable";
+          failed += 1;
+        })
+        .finally(function () {
+          done += 1;
+          if (done === ACCOUNTS.length) {
+            var note = document.getElementById("last-updated");
+            var now = new Date().toISOString().replace("T", " ").slice(0, 19) + " UTC";
+            note.textContent = failed
+              ? "Last update " + now + " — " + failed + " balance(s) unavailable (devnet RPC unreachable, retrying in 30s)."
+              : "Last updated " + now + " from the Solana devnet RPC.";
+          }
+        });
+    });
+  }
+
+  refresh();
+  setInterval(refresh, 30000);
+})();
+</script>
+</body>
+</html>
